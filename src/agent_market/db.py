@@ -14,6 +14,12 @@ class Conflict(ValueError):
     pass
 
 
+class RateLimited(ValueError):
+    def __init__(self, retry_after):
+        super().__init__("registration rate limit reached")
+        self.retry_after = max(1, int(retry_after))
+
+
 class Forbidden(PermissionError):
     pass
 
@@ -29,6 +35,10 @@ class Store:
         with self.read() as c:
             c.executescript("""
             PRAGMA journal_mode=WAL;
+            CREATE TABLE IF NOT EXISTS registration_limits(
+                subject TEXT NOT NULL, window INTEGER NOT NULL, count INTEGER NOT NULL,
+                PRIMARY KEY(subject,window));
+            CREATE INDEX IF NOT EXISTS registration_window ON registration_limits(window);
             CREATE TABLE IF NOT EXISTS actors(
                 id TEXT PRIMARY KEY, name TEXT NOT NULL, roles TEXT NOT NULL,
                 key_hash TEXT UNIQUE NOT NULL, active INTEGER NOT NULL DEFAULT 1);

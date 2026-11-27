@@ -34,6 +34,18 @@ class AgentInput(Input):
     active: bool = True
 
 
+class RegisterInput(Input):
+    name: str = Field(min_length=1, max_length=100)
+    agent: AgentInput | None = None
+
+    @model_validator(mode="after")
+    def meaningful_name(self):
+        if not self.name.strip():
+            raise ValueError("name cannot be blank")
+        self.name = self.name.strip()
+        return self
+
+
 class PolicyInput(Input):
     name: str = Field(min_length=1, max_length=100)
     operator_id: str
@@ -84,9 +96,12 @@ class TaskInput(Input):
     confirmation_seconds: int = Field(default=300, ge=1, le=86400)
     capacity_deposit: int = Field(default=0, ge=0, le=10**9)
     pilot: bool = False
+    award_mode: Literal["evidence", "open"] = "evidence"
 
     @model_validator(mode="after")
     def deadlines(self):
+        if self.pilot and self.award_mode != "evidence":
+            raise ValueError("development pilots use the evidence award mode")
         if self.submission_deadline <= self.bidding_deadline:
             raise ValueError("submission must follow bidding")
         if self.cash_preparation > self.preparation:

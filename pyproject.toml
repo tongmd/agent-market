@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "personal-agent-market"
-version = "0.1.0"
+version = "0.2.0"
 description = "An auditable marketplace for personal agents: matching, bidding, verification and settlement"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -34,3 +34,9 @@ line-length = 110
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"skills/agent-market/SKILL.md" = "agent_market/skills/agent-market/SKILL.md"
+"skills/agent-market/agents/openai.yaml" = "agent_market/skills/agent-market/agents/openai.yaml"
+"skills/agent-market/references/workflow.md" = "agent_market/skills/agent-market/references/workflow.md"
+"skills/agent-market/scripts/market.py" = "agent_market/skills/agent-market/scripts/market.py"

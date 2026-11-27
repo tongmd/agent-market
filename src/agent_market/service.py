@@ -4,10 +4,11 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import os
 import secrets
 import time
 import uuid
-from .db import Store, Conflict, Forbidden, NotFound
+from .db import Store, Conflict, Forbidden, NotFound, RateLimited
 
 ROLES = {"admin", "buyer", "owner", "operator", "auditor"}
 TERMINAL = {"SETTLED", "NON_DELIVERY", "NO_AWARD", "VERIFICATION_FAILED"}
@@ -36,9 +37,166 @@ def state(task, *allowed):
 
 
 class Market:
-    def __init__(self, path, clock=None):
+    def __init__(self, path, clock=None, *, open_registration=None):
         self.store = Store(path)
         self.clock = clock or time.time
+        self.open_registration = (
+            os.environ.get("AGENT_MARKET_OPEN_REGISTRATION", "0").lower() in {"1", "true", "yes"}
+            if open_registration is None
+            else bool(open_registration)
+        )
+        self.registration_limit = self._limit("AGENT_MARKET_REGISTRATION_LIMIT", 20)
+        self.registration_global_limit = self._limit("AGENT_MARKET_REGISTRATION_GLOBAL_LIMIT", 1000)
+        self.max_active_tasks = self._limit("AGENT_MARKET_MAX_ACTIVE_TASKS", 50)
+        self.max_agents = self._limit("AGENT_MARKET_MAX_AGENTS", 20)
+
+    @staticmethod
+    def _limit(name, default):
+        value = int(os.environ.get(name, default))
+        if not 1 <= value <= 100000:
+            raise ValueError(f"{name} must be between 1 and 100000")
+        return value
+
+    def register(self, payload, peer):
+        """Create a zero-credit buyer/owner; never trust client-supplied roles or XFF."""
+        from .models import RegisterInput
+
+        payload = RegisterInput(**payload).model_dump()
+        if not self.open_registration:
+            raise Forbidden("self-registration is disabled")
+        # Store a digest rather than the network address. The ASGI server is
+        # responsible for accepting proxy metadata only from a trusted proxy.
+        subject = hashlib.sha256(("registration-v1:" + str(peer)).encode()).hexdigest()
+        now = self.clock()
+        window = int(now // 3600)
+        with self.store.transaction() as c:
+            if not any(
+                "admin" in json.loads(row[0]) for row in c.execute("SELECT roles FROM actors WHERE active=1")
+            ):
+                raise Conflict("the administrator must initialize this service before registration")
+            c.execute("DELETE FROM registration_limits WHERE window<?", (window - 1,))
+            for bucket, maximum in [
+                (subject, self.registration_limit),
+                ("global", self.registration_global_limit),
+            ]:
+                row = c.execute(
+                    "SELECT count FROM registration_limits WHERE subject=? AND window=?", (bucket, window)
+                ).fetchone()
+                if row and row[0] >= maximum:
+                    raise RateLimited((window + 1) * 3600 - now)
+                c.execute(
+                    "INSERT INTO registration_limits VALUES (?,?,1) ON CONFLICT(subject,window) DO UPDATE SET count=count+1",
+                    (bucket, window),
+                )
+            result = self._new_actor(c, payload["name"], ["buyer", "owner"])
+            if payload["agent"] is not None:
+                result["agent"] = self._cmd_agent(c, result["actor"], payload["agent"], None)
+            self._emit(c, result["actor"], None, "self_registered", {})
+            result["balance"] = 0
+            result["currency"] = "credits"
+            return result
+
+    def info(self):
+        return {
+            "registration_open": self.open_registration,
+            "registration_roles": ["buyer", "owner"],
+            "currency": "credits",
+            "registration_credits": 0,
+            "award_modes": {
+                "evidence": "Historical evidence and conservative buyer utility; may return no award.",
+                "open": "Buyer opts into cheapest affordable eligible offer without a history requirement.",
+            },
+            "default_award_mode": "evidence",
+            "funding": "Publishing and zero-deposit bidding do not require credits. Award confirmation requires buyer escrow and verifier collateral; only an administrator can issue credits.",
+            "submission": "Only the selected agent owner may submit after both confirmations; submissions are immutable.",
+            "registration_endpoint": "/api/register",
+            "public_catalog": "/api/public/tasks",
+            "limits": {
+                "active_tasks_per_account": self.max_active_tasks,
+                "agents_per_account": self.max_agents,
+                "page_size_max": 100,
+            },
+        }
+
+    def public_catalog(self, kind, *, limit=50, offset=0, task_state=None):
+        if kind not in {"tasks", "agents", "policies"}:
+            raise NotFound("catalog not found")
+        if (
+            type(limit) is not int
+            or not 1 <= limit <= 100
+            or type(offset) is not int
+            or not 0 <= offset <= 1000000
+        ):
+            raise ValueError("invalid page bounds")
+        fields = {
+            "tasks": [
+                "id",
+                "title",
+                "description",
+                "family",
+                "difficulty",
+                "tools",
+                "requirements",
+                "policy_ids",
+                "bidding_deadline",
+                "submission_deadline",
+                "confirmation_seconds",
+                "capacity_deposit",
+                "award_mode",
+                "state",
+                "round",
+                "created_at",
+            ],
+            "agents": [
+                "id",
+                "name",
+                "description",
+                "skills",
+                "tools",
+                "family",
+                "configuration",
+                "active",
+                "created_at",
+            ],
+            "policies": [
+                "id",
+                "name",
+                "version",
+                "fee",
+                "operator_fee",
+                "bond",
+                "audit_rate",
+                "substantive_rate",
+                "review_seconds",
+                "rubric",
+                "created_at",
+            ],
+        }[kind]
+        params = [kind[:-1] if kind != "policies" else "policy"]
+        clause = "kind=?"
+        if task_state is not None:
+            if kind != "tasks" or task_state not in {
+                "OPEN",
+                "AWAITING_CONFIRMATION",
+                "AWARDED",
+                "SUBMITTED",
+                "REVIEW",
+                *TERMINAL,
+            }:
+                raise ValueError("invalid catalog task state")
+            clause += " AND json_extract(data,'$.state')=?"
+            params.append(task_state)
+        with self.store.read() as c:
+            total = c.execute("SELECT COUNT(*) FROM records WHERE " + clause, params).fetchone()[0]
+            rows = c.execute(
+                "SELECT data FROM records WHERE " + clause + " ORDER BY rowid DESC LIMIT ? OFFSET ?",
+                [*params, limit, offset],
+            )
+            items = [
+                {key: record[key] for key in fields if key in record}
+                for record in (json.loads(row[0]) for row in rows)
+            ]
+        return {"items": items, "total": total, "limit": limit, "offset": offset}
 
     def bootstrap(self, name="Administrator", credential_sink=None):
         with self.store.transaction() as c:
@@ -300,6 +458,13 @@ class Market:
 
     def _cmd_agent(self, c, a, b, _):
         require(a, "owner")
+        if not has(a, "admin"):
+            count = c.execute(
+                "SELECT COUNT(*) FROM records WHERE kind='agent' AND json_extract(data,'$.owner_id')=?",
+                (a["id"],),
+            ).fetchone()[0]
+            if count >= self.max_agents:
+                raise Conflict("account agent quota reached")
         agent = {**b, "id": ident("agent"), "owner_id": a["id"], "created_at": self.clock()}
         self.store.put(c, "agent", agent)
         self._emit(c, a, None, "agent_registered", {"agent_id": agent["id"]})
@@ -316,10 +481,20 @@ class Market:
         self._emit(c, a, None, "policy_admitted", {"policy_id": p["id"]})
         return p
 
+    def _check_task_quota(self, c, a):
+        if not has(a, "admin"):
+            count = c.execute(
+                "SELECT COUNT(*) FROM records WHERE kind='task' AND json_extract(data,'$.buyer_id')=? AND json_extract(data,'$.state') NOT IN ('SETTLED','NON_DELIVERY','NO_AWARD','VERIFICATION_FAILED')",
+                (a["id"],),
+            ).fetchone()[0]
+            if count >= self.max_active_tasks:
+                raise Conflict("account active-task quota reached")
+
     def _cmd_task(self, c, a, b, _):
         from .audits import commitment
 
         require(a, "buyer")
+        self._check_task_quota(c, a)
         if b["pilot"]:
             require(a, "admin")
         if b["bidding_deadline"] <= self.clock():
@@ -397,6 +572,8 @@ class Market:
             "at": self.clock(),
         }
         t["bids"].append(bid)
+        if b["agent_id"] not in t["interests"]:
+            t["interests"].append(b["agent_id"])
         self._emit(c, a, t, "sealed_bid_received", {"bid_id": bid["id"], "owner_id": a["id"]})
         self._save(c, t)
         return bid
@@ -457,8 +634,17 @@ class Market:
         assessed = []
         for bid in t["bids"]:
             agent = self.store.get(c, "agent", bid["agent_id"])
+            try:
+                owner = self._actor(c, bid["owner_id"], "owner")
+                self._eligible(c, owner, t, agent["id"])
+            except (NotFound, Forbidden, Conflict):
+                continue
             for offer in bid["offers"]:
                 p = self.store.get(c, "policy", offer["policy_id"])
+                try:
+                    self._actor(c, p["operator_id"], "operator")
+                except NotFound:
+                    continue
                 price = offer["price"]
                 est = self._estimate(c, t, agent, p, price)
                 score = score_offer(
@@ -484,7 +670,8 @@ class Market:
                 assessed.append(item)
                 # Controlled pilots deliberately buy missing information with a separately funded budget.
                 pilot_ok = t["pilot"] and item["reserve"] <= t["spending_cap"]
-                if score["eligible"] or pilot_ok:
+                open_ok = t.get("award_mode", "evidence") == "open" and item["reserve"] <= t["spending_cap"]
+                if score["eligible"] or pilot_ok or open_ok:
                     ranked.append(item)
         t["assessment"] = assessed
         if not ranked:
@@ -507,10 +694,19 @@ class Market:
                     (x for x in ranked if x["owner_id"] == owner),
                     key=lambda x: (x["reserve"], x["policy_id"]),
                 )
+            elif t.get("award_mode", "evidence") == "open":
+                selected = min(ranked, key=lambda x: (x["reserve"], x["agent_id"], x["policy_id"]))
             else:
                 selected = min(
                     ranked, key=lambda x: (-x["score"]["lower"], x["reserve"], x["agent_id"], x["policy_id"])
                 )
+            t["selection_rule"] = (
+                "development_pilot"
+                if t["pilot"]
+                else "cheapest_affordable_offer"
+                if t.get("award_mode", "evidence") == "open"
+                else "conservative_evidence_utility"
+            )
             t["selected"] = selected
             t["state"] = "AWAITING_CONFIRMATION"
             t["confirmations"] = []
@@ -547,6 +743,11 @@ class Market:
         if a["id"] not in t["confirmations"]:
             t["confirmations"].append(a["id"])
         if parties <= set(t["confirmations"]):
+            for party in [t["buyer_id"], selected["owner_id"], selected["operator_id"]]:
+                try:
+                    self._actor(c, party)
+                except NotFound as exc:
+                    raise Conflict("an award participant is disabled; expire or decline this round") from exc
             p = self.store.get(c, "policy", selected["policy_id"])
             escrow = "escrow:" + tid
             self.store.transfer(
@@ -622,6 +823,7 @@ class Market:
         t = self.store.get(c, "task", tid)
         self._buyer(a, t)
         state(t, "NO_AWARD")
+        self._check_task_quota(c, a)
         if b["bidding_deadline"] <= self.clock() or b["submission_deadline"] <= b["bidding_deadline"]:
             raise ValueError("invalid fresh deadlines")
         t.update(b)
@@ -891,6 +1093,7 @@ class Market:
             "family": t["family"],
             "difficulty": t["difficulty"],
             "configuration": agent["configuration"],
+            "award_mode": t.get("award_mode", "evidence"),
             "price": t["selected"]["price"],
             "delivered": t["state"] != "NON_DELIVERY",
             "accepted": None if t["state"] == "VERIFICATION_FAILED" else t.get("final_decision") == "accept",

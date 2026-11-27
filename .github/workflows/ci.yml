@@ -30,6 +30,10 @@ jobs:
         run: |
           node --check src/agent_market/static/app.js
           node --check tests/browser_smoke.mjs
+      - name: Test gateway and deployment scripts
+        run: |
+          node --test deploy/cloudflare/worker.test.mjs
+          bash -n deploy/install-release.sh
       - name: Install browser smoke test tooling
         run: |
           npm install --prefix "$RUNNER_TEMP/browser-tools" --no-package-lock --no-save puppeteer@25.19.0

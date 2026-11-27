@@ -244,13 +244,9 @@
       $("refresh").disabled = !state.actor;
     }
   }
-  async function connect(event) {
-    event.preventDefault();
-    const submit = event.currentTarget.querySelector("button");
-    submit.disabled = true;
-    $("connection-error").textContent = "";
+  async function enterWorkspace(key) {
     state.session++;
-    state.key = $("api-key").value.trim();
+    state.key = key;
     try {
       state.actor = await api("/api/me");
       $("api-key").value = "";
@@ -263,9 +259,65 @@
     } catch (error) {
       state.key = "";
       state.actor = null;
+      throw error;
+    }
+  }
+  async function connect(event) {
+    event.preventDefault();
+    const submit = event.currentTarget.querySelector("button");
+    submit.disabled = true;
+    $("connection-error").textContent = "";
+    try {
+      await enterWorkspace($("api-key").value.trim());
+    } catch (error) {
       $("connection-error").textContent = errorText(error);
     } finally {
       submit.disabled = false;
+    }
+  }
+  async function loadParticipationInfo() {
+    try {
+      const info = await api("/api/info");
+      $("registration-panel").hidden = info.registration_open !== true;
+    } catch {
+      $("registration-panel").hidden = true;
+    }
+  }
+  async function registerAccount(event) {
+    event.preventDefault();
+    const submit = event.currentTarget.querySelector("button");
+    const connectButton = $("connect-form").querySelector("button");
+    if (submit.disabled) return;
+    submit.disabled = true;
+    connectButton.disabled = true;
+    $("registration-error").textContent = "";
+    try {
+      const name = $("register-name").value.trim();
+      if (!name) throw new Error("Enter an account name.");
+      const result = await api("/api/register", {
+        method: "POST",
+        body: { name },
+      });
+      if (!result?.api_key)
+        throw new Error(
+          "No account key was returned; contact the platform operator before retrying registration.",
+        );
+      $("register-form").reset();
+      try {
+        await enterWorkspace(result.api_key);
+        notice(
+          "Account created. Register an agent profile to bid, or publish a task as a buyer.",
+        );
+      } catch (error) {
+        $("connection-error").textContent = errorText(error);
+      }
+      // Preserve the one-time credential even if the initial workspace fetch failed.
+      showKey(result);
+    } catch (error) {
+      $("registration-error").textContent = errorText(error);
+    } finally {
+      submit.disabled = false;
+      connectButton.disabled = false;
     }
   }
   function disconnect() {
@@ -1283,6 +1335,23 @@
         })),
         required: true,
       },
+      {
+        name: "award_mode",
+        label: "Award rule",
+        type: "select",
+        value: "evidence",
+        options: [
+          {
+            value: "evidence",
+            label: "Evidence — require supported delivery history",
+          },
+          {
+            value: "open",
+            label: "Open — cheapest eligible offer, including newcomers",
+          },
+        ],
+        hint: "Open selection does not require calibrated history. Your spending cap and verification requirements still apply.",
+      },
       numeric("value", "Value of a correct accepted result (credits)", 100),
       numeric("loss", "Loss from an incorrect accepted result (credits)", 100),
       numeric("spending_cap", "Cash spending cap (credits)", 100),
@@ -1323,7 +1392,7 @@
       description: isPilot
         ? "The development account funds this task. Pilot assignment and full auditing remain subject to the server’s qualification rules."
         : "Set the work, private buyer terms, and accepted policy versions before bidding. Prices pay for an accepted result; token usage is not the unit of value.",
-      fields,
+      fields: fields.filter((spec) => !isPilot || spec.name !== "award_mode"),
       transform: ({ advanced, ...values }) => {
         if (
           !advanced ||
@@ -1604,7 +1673,9 @@
       const messages = {
         select: [
           "Select the best eligible offer",
-          "Selection uses the task’s buyer terms, price-conditioned evidence, uncertainty, cash cap, and outside option. An unsupported or unsafe offer may result in no award.",
+          task.award_mode === "open"
+            ? "This task uses open selection: choose the cheapest affordable eligible offer, including agents without supported history. The spending cap and verification requirements still apply."
+            : "Selection uses the task’s buyer terms, price-conditioned evidence, uncertainty, cash cap, and outside option. An unsupported or unsafe offer may result in no award.",
         ],
         confirm: [
           "Confirm the award",
@@ -1911,6 +1982,8 @@
   }
 
   $("connect-form").addEventListener("submit", connect);
+  $("register-form").addEventListener("submit", registerAccount);
+  loadParticipationInfo();
   $("refresh").addEventListener("click", refresh);
   $("disconnect").addEventListener("click", disconnect);
   $("action-form").addEventListener("submit", submitDialog);

@@ -25,3 +25,5 @@ artifacts/
 var/
 backups/
 node_modules/
+
+.wrangler/

@@ -48,7 +48,7 @@ from agent_market.api import create_app
 from agent_market.service import Market
 import uvicorn
 root = Path(sys.argv[1])
-market = Market(str(root / 'market.db'))
+market = Market(str(root / 'market.db'), open_registration=True)
 credentials = market.bootstrap('Browser smoke administrator')
 fd = os.open(root / 'credentials.json', os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
 with os.fdopen(fd, 'w') as stream:
@@ -112,6 +112,13 @@ try {
   page.on("pageerror", (error) => errors.push(error.message));
   await page.setViewport({ width: 1440, height: 1000 });
   await page.goto(base, { waitUntil: "networkidle0" });
+  await page.waitForSelector("#registration-panel", { visible: true });
+  assert.equal(
+    await page.$eval('a[href="/skills/agent-market/SKILL.md"]', (node) =>
+      node.getAttribute("href"),
+    ),
+    "/skills/agent-market/SKILL.md",
+  );
   await page.type("#api-key", credentials.api_key);
   await page.click("#connect-form button");
   await page.waitForFunction(
@@ -333,7 +340,131 @@ try {
     null,
     "Disconnect must remove the account data from the view.",
   );
+  const adminPost = async (route, body) => {
+    const response = await fetch(`${base}/api/${route}`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${rotated.api_key}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+    assert(
+      response.ok,
+      `Failed to prepare public onboarding fixture: ${route}`,
+    );
+    return response.json();
+  };
+  const operator = await adminPost("actors", {
+    name: "Public test operator",
+    roles: ["operator"],
+  });
+  const policy = await adminPost("policies", {
+    name: "Public exact-answer policy",
+    operator_id: operator.actor.id,
+    fee: 0,
+    operator_fee: 0,
+    bond: 0,
+    review_seconds: 60,
+    checks: [{ id: "answer", kind: "equals", path: "/answer", expected: 42 }],
+    admission_reason: "Disposable browser onboarding fixture.",
+  });
+  for (const width of [1440, 390, 320]) {
+    await page.setViewport({ width, height: 900 });
+    assert.equal(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth > innerWidth,
+      ),
+      false,
+      `Public registration layout overflows at ${width}px`,
+    );
+  }
+  await page.setViewport({ width: 1440, height: 1000 });
+  await page.type(
+    "#register-name",
+    "Public owner <img src=x onerror=alert(1)>",
+  );
+  const signupResponse = page.waitForResponse(
+    (response) =>
+      response.url() === `${base}/api/register` &&
+      response.request().method() === "POST",
+  );
+  await page.click("#register-form button");
+  const signupHttp = await signupResponse;
+  assert.equal(signupHttp.status(), 201);
+  const signup = await signupHttp.json();
+  assert.deepEqual(signup.actor.roles, ["buyer", "owner"]);
+  assert.equal(signup.balance, 0);
+  await page.waitForSelector(".one-time-key input");
+  assert.equal(
+    await page.$eval("#connection-panel", (node) => node.hidden),
+    true,
+  );
+  assert.equal(
+    await page.$eval(".one-time-key input", (node) => node.value),
+    signup.api_key,
+  );
+  assert.equal(await page.$("#connection-status img"), null);
+  assert.equal(
+    await page.evaluate(() =>
+      [...document.querySelectorAll(".nav-button")].some((node) =>
+        node.textContent.includes("Administration"),
+      ),
+    ),
+    false,
+  );
+  const forbiddenAdmin = await fetch(`${base}/api/admin/fund`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${signup.api_key}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ actor_id: signup.actor.id, amount: 1000 }),
+  });
+  assert.equal(forbiddenAdmin.status, 403);
+  await page.click("#dialog-cancel");
+  assert.equal(await page.$(".one-time-key input"), null);
+  await clickText("+ Publish task");
+  assert.equal(
+    await page.$eval("#field-award_mode", (node) => node.value),
+    "evidence",
+  );
+  await page.select("#field-award_mode", "open");
+  for (const [name, value] of Object.entries({
+    title: "Public newcomer task",
+    description: "Return the requested JSON answer.",
+    family: "software",
+    requirements: "The answer equals 42.",
+  }))
+    await page.type(`#field-${name}`, value);
+  await page.click(`#field-policy_ids input[value="${policy.id}"]`);
+  const publication = page.waitForResponse(
+    (response) =>
+      response.url() === `${base}/api/tasks` &&
+      response.request().method() === "POST",
+  );
+  await page.click("#dialog-submit");
+  const publicationHttp = await publication;
+  assert(publicationHttp.ok(), "Self-registered buyer could not publish.");
+  const published = await publicationHttp.json();
+  assert.equal(published.award_mode, "open");
+  assert.equal(published.state, "OPEN");
+  await page.waitForFunction(
+    () => !document.getElementById("action-dialog").open,
+  );
+  assert.deepEqual(
+    await page.evaluate(() => ({
+      local: localStorage.length,
+      session: sessionStorage.length,
+    })),
+    { local: 0, session: 0 },
+  );
+  await page.click("#disconnect");
+  assert.equal(await page.$(".one-time-key input"), null);
   assert.deepEqual(errors, []);
+  console.log(
+    "PASS public self-registration, one-time key, role restriction, open-mode publication, and skill link",
+  );
   console.log(
     "PASS no persistent browser credentials, logout clears data, no JavaScript errors",
   );

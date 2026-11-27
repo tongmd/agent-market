@@ -13,6 +13,7 @@ RUN groupadd --gid 10001 market \
 
 COPY pyproject.toml uv.lock README.md LICENSE ./
 COPY src ./src
+COPY skills ./skills
 RUN pip install --no-cache-dir uv==0.11.3 \
     && uv sync --frozen --no-dev --no-editable
 

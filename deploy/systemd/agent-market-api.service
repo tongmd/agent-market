@@ -1,0 +1,26 @@
+[Unit]
+Description=Agent Market API and console
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=agent-market
+Group=agent-market
+WorkingDirectory=/var/lib/agent-market
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=OPENBLAS_NUM_THREADS=1
+Environment=AGENT_MARKET_DB=/var/lib/agent-market/market.db
+EnvironmentFile=/etc/agent-market/server.env
+ExecStart=/srv/agent-market/current/.venv/bin/agent-market serve --host 127.0.0.1 --port 18970
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/agent-market
+UMask=0077
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target

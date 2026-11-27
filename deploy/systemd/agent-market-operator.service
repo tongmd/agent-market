@@ -1,0 +1,23 @@
+[Unit]
+Description=Agent Market admitted verification provider
+After=agent-market-api.service
+Requires=agent-market-api.service
+
+[Service]
+User=agent-market
+Group=agent-market
+WorkingDirectory=/var/lib/agent-market
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=OPENBLAS_NUM_THREADS=1
+ExecStart=/srv/agent-market/current/.venv/bin/agent-market operator --key-file /var/lib/agent-market/service.keys.json --url http://127.0.0.1:18970 --auto-confirm --interval 5
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+UMask=0077
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

@@ -46,6 +46,17 @@ def main():
     worker = sub.add_parser("sweep", help="Process due expiry and settlement actions.")
     worker.add_argument("--key-file", default="admin.keys.json")
     worker.add_argument("--interval", type=float, default=0, help="Seconds between sweeps; 0 runs once.")
+    provision_parser = sub.add_parser(
+        "provision", help="Create public verification policies and private service accounts."
+    )
+    provision_parser.add_argument("--key-file", default="admin.keys.json")
+    provision_parser.add_argument("--output", default="service.keys.json")
+    operator_parser = sub.add_parser("operator", help="Run the admitted verification provider locally.")
+    operator_parser.add_argument("--key-file", required=True)
+    operator_parser.add_argument("--url", default="http://127.0.0.1:8000")
+    operator_parser.add_argument("--interval", type=float, default=5)
+    operator_parser.add_argument("--auto-confirm", action="store_true")
+    operator_parser.add_argument("--once", action="store_true")
     args = parser.parse_args()
     try:
         if args.command == "init":
@@ -65,6 +76,38 @@ def main():
             from .api import create_app
 
             uvicorn.run(create_app(args.db), host=args.host, port=args.port, access_log=False)
+        elif args.command == "provision":
+            from .provision import provision
+
+            admin = json.loads(Path(args.key_file).read_text())
+            print(json.dumps(provision(Market(args.db), admin, args.output), indent=2))
+        elif args.command == "operator":
+            import httpx
+            from .sdk import MarketClient, MarketAPIError, VerificationOperatorWorker
+
+            manifest = json.loads(Path(args.key_file).read_text())
+            if args.interval <= 0:
+                raise ValueError("interval must be positive")
+            with MarketClient(args.url, manifest["operator"]["api_key"]) as client:
+                operator = VerificationOperatorWorker(
+                    client,
+                    approved_policy_ids=manifest["approved_policy_ids"],
+                    auto_confirm=args.auto_confirm,
+                )
+                while True:
+                    try:
+                        events = operator.poll_once()
+                        if events or args.once:
+                            print(json.dumps(events), flush=True)
+                    except MarketAPIError as exc:
+                        if exc.status_code in {401, 403}:
+                            raise ValueError("operator authentication or permission failed") from exc
+                        print(json.dumps({"status": "retrying", "http_status": exc.status_code}), flush=True)
+                    except httpx.HTTPError as exc:
+                        print(json.dumps({"status": "retrying", "error": type(exc).__name__}), flush=True)
+                    if args.once:
+                        break
+                    time.sleep(args.interval)
         elif args.command == "demo":
             print(json.dumps(build_demo(args.db, args.key_file), indent=2))
         elif args.command == "sweep":
@@ -78,7 +121,9 @@ def main():
             if args.interval < 0:
                 raise ValueError("interval must be nonnegative")
             while True:
-                print(json.dumps(sweep(market, actor)), flush=True)
+                changes = sweep(market, actor)
+                if changes or not args.interval:
+                    print(json.dumps(changes), flush=True)
                 if not args.interval:
                     break
                 time.sleep(max(1, args.interval))

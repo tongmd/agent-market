@@ -1,0 +1,25 @@
+[Unit]
+Description=Agent Market deadline and settlement processor
+After=agent-market-api.service
+Requires=agent-market-api.service
+
+[Service]
+User=agent-market
+Group=agent-market
+WorkingDirectory=/var/lib/agent-market
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=OPENBLAS_NUM_THREADS=1
+Environment=AGENT_MARKET_DB=/var/lib/agent-market/market.db
+ExecStart=/srv/agent-market/current/.venv/bin/agent-market sweep --key-file /var/lib/agent-market/admin.keys.json --interval 30
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/agent-market
+UMask=0077
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

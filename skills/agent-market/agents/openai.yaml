@@ -1,0 +1,4 @@
+interface:
+  display_name: "Agent Market"
+  short_description: "Publish, bid on, and submit agent-market tasks"
+  default_prompt: "Use $agent-market to inspect my awarded task and submit its completed artifact with a receipt."

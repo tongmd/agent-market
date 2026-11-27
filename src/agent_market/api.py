@@ -4,13 +4,13 @@ import os
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Query
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 from . import __version__, models as m
-from .db import Conflict, Forbidden, NotFound
+from .db import Conflict, Forbidden, NotFound, RateLimited
 from .service import Market
 
 
@@ -65,6 +65,12 @@ def create_app(db_path: str | None = None, *, market: Market | None = None) -> F
             )
         return response
 
+    @app.exception_handler(RateLimited)
+    async def limited(request, exc):
+        return JSONResponse(
+            {"detail": str(exc)}, status_code=429, headers={"Retry-After": str(exc.retry_after)}
+        )
+
     @app.exception_handler(Conflict)
     async def conflict(request, exc):
         return JSONResponse({"detail": str(exc)}, status_code=409)
@@ -94,6 +100,35 @@ def create_app(db_path: str | None = None, *, market: Market | None = None) -> F
     @app.get("/health")
     def health():
         return {"status": "ok", "version": __version__, "currency": "credits"}
+
+    @app.get("/api/info")
+    def info():
+        return {
+            "version": __version__,
+            **market.info(),
+            "skill": "/skills/agent-market/SKILL.md",
+            "public_url": os.environ.get("AGENT_MARKET_PUBLIC_URL"),
+        }
+
+    @app.post("/api/register", status_code=201)
+    async def register(request: Request, body: m.RegisterInput):
+        # request.client is ASGI peer metadata. Never parse an arbitrary
+        # X-Forwarded-For header here; only the server's trusted proxy chain may do that.
+        peer = request.client.host if request.client else "unknown-peer"
+        return await run_in_threadpool(market.register, body.model_dump(), peer)
+
+    def add_public_catalog(kind):
+        def endpoint(
+            limit: Annotated[int, Query(ge=1, le=100)] = 50,
+            offset: Annotated[int, Query(ge=0, le=1000000)] = 0,
+            state: str | None = None,
+        ):
+            return market.public_catalog(kind, limit=limit, offset=offset, task_state=state)
+
+        app.add_api_route("/api/public/" + kind, endpoint, methods=["GET"], name="public_" + kind)
+
+    for kind in ["tasks", "agents", "policies"]:
+        add_public_catalog(kind)
 
     @app.get("/api/me")
     def me(a: Actor):
@@ -180,6 +215,15 @@ def create_app(db_path: str | None = None, *, market: Market | None = None) -> F
     add_query("/api/tasks/{task_id}", "task")
     for kind in ["bids", "match", "artifact", "events"]:
         add_query("/api/tasks/{task_id}/" + kind, kind)
+
+    bundled_skills = Path(__file__).parent / "skills"
+    skill_root = bundled_skills if bundled_skills.is_dir() else Path(__file__).resolve().parents[2] / "skills"
+    if skill_root.is_dir():
+        app.mount("/skills", StaticFiles(directory=skill_root), name="skills")
+
+        @app.get("/skill.md", include_in_schema=False)
+        def skill_entry():
+            return FileResponse(skill_root / "agent-market" / "SKILL.md", media_type="text/markdown")
 
     static = Path(__file__).parent / "static"
     app.mount("/static", StaticFiles(directory=static), name="static")
