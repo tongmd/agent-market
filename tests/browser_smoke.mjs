@@ -2,6 +2,7 @@
  * Run after `uv sync --frozen --extra dev`: node tests/browser_smoke.mjs
  * Requires Puppeteer. Set AGENT_MARKET_PUPPETEER to a module path if installed separately.
  * Optional: BROWSER_EXECUTABLE, AGENT_MARKET_PYTHON, BROWSER_ARTIFACT_DIR.
+ * BROWSER_NO_SANDBOX=1 is reserved for the isolated CI fixture.
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -99,7 +100,12 @@ try {
     ...(process.env.BROWSER_EXECUTABLE
       ? { executablePath: process.env.BROWSER_EXECUTABLE }
       : {}),
-    args: ["--disable-extensions"],
+    args: [
+      "--disable-extensions",
+      ...(process.env.BROWSER_NO_SANDBOX === "1"
+        ? ["--no-sandbox", "--disable-setuid-sandbox"]
+        : []),
+    ],
   });
   const page = await browser.newPage();
   const errors = [];

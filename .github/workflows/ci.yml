@@ -12,6 +12,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
       - uses: astral-sh/setup-uv@v6
         with:
           version: "0.11.3"
@@ -27,5 +30,13 @@ jobs:
         run: |
           node --check src/agent_market/static/app.js
           node --check tests/browser_smoke.mjs
+      - name: Install browser smoke test tooling
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser-tools" --no-package-lock --no-save puppeteer@25.19.0
+          "$RUNNER_TEMP/browser-tools/node_modules/.bin/puppeteer" browsers install chrome
+      - name: Test console in Chromium
+        env:
+          BROWSER_NO_SANDBOX: "1"
+        run: AGENT_MARKET_PUPPETEER="$RUNNER_TEMP/browser-tools/node_modules/puppeteer" node tests/browser_smoke.mjs
       - name: Build deployment image
         run: docker build --tag agent-market:ci .

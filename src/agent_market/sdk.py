@@ -318,9 +318,11 @@ class VerificationOperatorWorker:
             raise ValueError("explicit nonempty approved_policy_ids are required")
         if not isinstance(auto_confirm, bool):
             raise ValueError("auto_confirm must be boolean")
+        if verify is not None and not callable(verify):
+            raise ValueError("verify must be a callable provider or None")
         self.client = client
         self.approved_policy_ids = frozenset(approved_policy_ids)
-        self.auto_confirm, self.verify, self.clock = auto_confirm, verify or run_checks, clock
+        self.auto_confirm, self.verify, self.clock = auto_confirm, run_checks if verify is None else verify, clock
         self._reports: dict[tuple[str, int], dict] = {}
 
     def poll_once(self) -> list[dict]:

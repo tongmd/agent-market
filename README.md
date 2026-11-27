@@ -137,6 +137,16 @@ uv run python examples/verification/demo.py
 
 The webhook example includes accepted and rejected replay/concurrency traces. The marketing/research example checks that claims have declared source support. These checks validate supplied artifacts and declared provenance. A supplied trace is not proof that arbitrary code was executed; a citation identifier is not proof that its external source is true. Execution tests belong in a separately operated sandbox or trusted verification adapter, with its report and evidence bound to the frozen artifact. The server never fetches submitted URLs or runs submitted shell commands.
 
+A verification provider can run a separate polling worker with its own operator key:
+
+```sh
+# Set AGENT_MARKET_API_KEY to the operator's key privately.
+uv run python examples/verification_operator.py \
+  --policy-id YOUR_ADMITTED_POLICY_ID --auto-confirm
+```
+
+Append `--adapter python my_verifier.py` to call a trusted local verification adapter. It reads `{artifact, policy}` on stdin and returns a complete digest-bound report on stdout. This adapter can use your own evaluation API. Policy approval is explicit, confirmation is opt-in, and this worker never supplies its own independent audit or correctness label.
+
 [Verifier documentation](docs/verifiers.md) describes policy schemas, complete reports, digest binding, audit replay and human-review boundaries.
 
 ## API and repository
@@ -182,7 +192,7 @@ node --check src/agent_market/static/app.js
 uv build
 ```
 
-Tests cover economic corner minimization, evidence stratification, noisy references, owner-level exploration, accepted/rejected/non-delivery transactions, escrow conservation, concurrent settlement, audit assignment, privacy, fraud recovery, key rotation, SDK retries and verifier failures. GitHub Actions additionally builds the deployment image. Synthetic fixtures demonstrate behavior; they are not empirical evidence of marketplace quality.
+Tests cover economic corner minimization, evidence stratification, noisy references, owner-level exploration, accepted/rejected/non-delivery transactions, escrow conservation, concurrent settlement, audit assignment, privacy, fraud recovery, key rotation, SDK retries and verifier failures. GitHub Actions additionally runs a real Chrome browser test and builds the deployment image. Synthetic fixtures demonstrate behavior; they are not empirical evidence of marketplace quality.
 
 ## Deployment scope
 

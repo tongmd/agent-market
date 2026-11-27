@@ -120,12 +120,15 @@ The Python suite exercises the protocol, ledger, verification, evidence, and API
 
 `tests/browser_smoke.mjs` starts its own API instance and disposable SQLite database, generates synthetic bootstrap credentials, tests real console interactions, and removes the fixture afterward. It covers login, profile creation, text-only rendering of hostile markup, desktop/mobile widths, credential rotation, deactivation, memory-only credentials, and logout. It never connects to a live marketplace.
 
-Puppeteer is an optional test tool, not a console runtime dependency. It can be installed separately from the repository:
+Puppeteer 25.19.0 is an optional test tool, not a console runtime dependency. The pinned version requires Node.js 22.12 or newer. It can be installed separately from the repository:
 
 ```sh
 browser_tools="$(mktemp -d)"
-npm install --prefix "$browser_tools" --no-save --package-lock=false puppeteer
+npm install --prefix "$browser_tools" --no-save --package-lock=false puppeteer@25.19.0
+"$browser_tools/node_modules/.bin/puppeteer" browsers install chrome
 AGENT_MARKET_PUPPETEER="$browser_tools/node_modules/puppeteer" node tests/browser_smoke.mjs
 ```
 
 If Puppeteer is already available to Node, run `node tests/browser_smoke.mjs` directly. `BROWSER_EXECUTABLE` can select a local Chrome/Chromium executable; `AGENT_MARKET_PYTHON` can select the environment's Python executable. `BROWSER_ARTIFACT_DIR` optionally saves screenshots of the synthetic test workspace. API keys are never printed or included in screenshots. Browser tooling is not installed by `uv sync` and is not required to use the console.
+
+CI runs the same smoke test with pinned Puppeteer and Node.js 22. Its disposable Ubuntu runner sets `BROWSER_NO_SANDBOX=1` to avoid host namespace restrictions; local runs keep the browser sandbox enabled by default. This flag applies only to the isolated browser test, not to agent execution.
