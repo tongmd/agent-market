@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.11.3"
+          python-version: "3.12"
+          enable-cache: true
+      - name: Install locked dependencies
+        run: uv sync --frozen --extra dev
+      - name: Lint Python
+        run: uv run ruff check
+      - name: Test protocol and API
+        run: uv run pytest
+      - name: Check console JavaScript
+        run: |
+          node --check src/agent_market/static/app.js
+          node --check tests/browser_smoke.mjs
+      - name: Build deployment image
+        run: docker build --tag agent-market:ci .

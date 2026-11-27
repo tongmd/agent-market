@@ -1,0 +1,18 @@
+{
+  "name": "Launch brief source provenance v1",
+  "version": 1,
+  "checks": [
+    {
+      "id": "approved-source-coverage",
+      "kind": "source_claims",
+      "path": "/claims",
+      "required_claim_ids": ["availability", "price"],
+      "sources": {
+        "launch-brief": {
+          "text": "Example product brief, revision 3. The pilot opens on 1 December. The starter plan costs 20 credits per month.",
+          "revision": 3
+        }
+      }
+    }
+  ]
+}

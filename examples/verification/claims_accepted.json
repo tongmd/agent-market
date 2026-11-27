@@ -1,0 +1,16 @@
+{
+  "claims": [
+    {
+      "id": "availability",
+      "text": "The pilot opens on 1 December.",
+      "source_id": "launch-brief",
+      "quote": "The pilot opens on 1 December."
+    },
+    {
+      "id": "price",
+      "text": "The starter plan costs 20 credits per month.",
+      "source_id": "launch-brief",
+      "quote": "The starter plan costs 20 credits per month."
+    }
+  ]
+}

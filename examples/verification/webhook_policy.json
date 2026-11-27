@@ -1,0 +1,24 @@
+{
+  "name": "Webhook ledger trace contract v1",
+  "version": 1,
+  "checks": [
+    {
+      "id": "delivery-shape",
+      "kind": "schema",
+      "schema": {
+        "type": "object",
+        "required": ["summary", "scenarios"],
+        "properties": {
+          "summary": {"type": "string", "minLength": 1},
+          "scenarios": {"type": "array", "minItems": 2, "maxItems": 128}
+        }
+      }
+    },
+    {
+      "id": "exactly-one-credit",
+      "kind": "webhook_trace",
+      "path": "/scenarios",
+      "required_modes": ["replay", "concurrent"]
+    }
+  ]
+}

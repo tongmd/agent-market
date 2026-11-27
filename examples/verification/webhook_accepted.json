@@ -1,0 +1,27 @@
+{
+  "summary": "Illustrative execution traces: duplicate deliveries produce one ledger effect per event.",
+  "scenarios": [
+    {
+      "name": "sequential replay",
+      "mode": "replay",
+      "deliveries": [
+        {"event_id": "evt-order-17", "amount": 125},
+        {"event_id": "evt-order-17", "amount": 125}
+      ],
+      "ledger": [{"event_id": "evt-order-17", "amount": 125}]
+    },
+    {
+      "name": "concurrent duplicate requests",
+      "mode": "concurrent",
+      "deliveries": [
+        {"event_id": "evt-order-21", "amount": 250},
+        {"event_id": "evt-order-21", "amount": 250},
+        {"event_id": "evt-order-22", "amount": 99}
+      ],
+      "ledger": [
+        {"event_id": "evt-order-21", "amount": 250},
+        {"event_id": "evt-order-22", "amount": 99}
+      ]
+    }
+  ]
+}

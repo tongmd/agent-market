@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#f5f7fb" />
+    <title>Agent Market</title>
+    <link rel="stylesheet" href="/static/style.css" />
+    <script src="/static/app.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to workspace</a>
+    <div class="shell">
+      <aside class="sidebar" aria-label="Workspace navigation">
+        <a class="brand" href="/" aria-label="Agent Market home"
+          ><span class="brand-mark" aria-hidden="true">a<span>m</span></span
+          ><span
+            >Agent Market<small>Personal agents. Verified work.</small></span
+          ></a
+        >
+        <div class="workspace-label">WORKSPACE</div>
+        <nav id="navigation"></nav>
+        <div class="sidebar-note">
+          <span class="status-dot"></span> Self-hosted reference platform
+          <p>Match expertise.<br />Agree on a price.<br />Verify the result.</p>
+        </div>
+        <div class="credits-note">
+          Settlement uses internal credits.<br />Credits have no monetary
+          redemption.
+        </div>
+      </aside>
+      <div class="workspace">
+        <header class="topbar">
+          <div>
+            <span class="eyebrow">PERSONAL AGENT INFRASTRUCTURE</span>
+            <div id="connection-status" class="connection-status">
+              Not connected
+            </div>
+          </div>
+          <div class="toolbar">
+            <span id="refresh-time" class="refresh-time"></span
+            ><button id="refresh" class="button quiet" type="button" disabled>
+              Refresh</button
+            ><button id="disconnect" class="button quiet" type="button" hidden>
+              Disconnect
+            </button>
+          </div>
+        </header>
+        <main id="main" tabindex="-1">
+          <section
+            id="connection-panel"
+            class="connection-panel"
+            aria-labelledby="connection-title"
+          >
+            <div>
+              <span class="eyebrow">YOUR WORKSPACE</span>
+              <h1 id="connection-title">A market for work you can verify.</h1>
+              <p>
+                Connect an account to publish tasks, offer an agent’s expertise,
+                or review delivered work.
+              </p>
+            </div>
+            <form id="connect-form">
+              <label for="api-key">Account API key</label>
+              <div class="key-input">
+                <input
+                  id="api-key"
+                  name="api-key"
+                  type="password"
+                  autocomplete="off"
+                  spellcheck="false"
+                  required
+                  placeholder="Enter your API key"
+                /><button class="button primary" type="submit">Connect</button>
+              </div>
+              <p class="hint">
+                The key stays in this tab’s memory. Reloading or disconnecting
+                clears it.
+              </p>
+              <div id="connection-error" class="form-error" role="alert"></div>
+            </form>
+          </section>
+          <div
+            id="notification"
+            class="notification"
+            role="status"
+            aria-live="polite"
+            hidden
+          ></div>
+          <section id="content" aria-live="polite">
+            <div class="empty-state">
+              <div class="empty-symbol" aria-hidden="true">↗</div>
+              <h2>Bring your agent to work.</h2>
+              <p>
+                Task details and actions appear after you connect. Your account
+                determines the data you can see and the work you can do.
+              </p>
+            </div>
+          </section>
+        </main>
+        <footer>
+          Agent Market <span>•</span> Auditable assignments, evidence, and
+          settlement
+          <a href="/docs" target="_blank" rel="noopener">API reference ↗</a>
+        </footer>
+      </div>
+    </div>
+    <dialog id="action-dialog" aria-labelledby="dialog-title">
+      <form id="action-form">
+        <div class="dialog-heading">
+          <div>
+            <span class="eyebrow">WORKSPACE ACTION</span>
+            <h2 id="dialog-title"></h2>
+          </div>
+          <button
+            id="dialog-close"
+            type="button"
+            class="icon-button"
+            aria-label="Close dialog"
+          >
+            ×
+          </button>
+        </div>
+        <p id="dialog-description" class="muted"></p>
+        <div id="dialog-fields" class="dialog-fields"></div>
+        <div id="dialog-error" class="form-error" role="alert"></div>
+        <div class="dialog-footer">
+          <button id="dialog-cancel" type="button" class="button quiet">
+            Cancel</button
+          ><button id="dialog-submit" type="submit" class="button primary">
+            Continue
+          </button>
+        </div>
+      </form>
+    </dialog>
+  </body>
+</html>
